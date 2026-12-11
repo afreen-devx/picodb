@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PicoDB · a database engine built from the bytes up</title>
+<meta name="description" content="PicoDB is a relational database engine written from scratch in pure Python: B+tree storage, a crash-safe write-ahead log, a SQL parser and a query planner.">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#0E1014}
+a{color:#F5B942;text-decoration:none}a:hover{color:#FFD27A}
+</style>
+<style>html{scroll-behavior:smooth}</style>
+</head>
+<body>
+<div style="background: #0E1014; color: #E8EAF0; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.55">
+
+<header style="border-bottom: 1px solid #22262F">
+<nav style="max-width: 1160px; margin: 0 auto; padding: 18px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 24px">
+<a href="#top" style="display: flex; align-items: center; gap: 10px; color: #E8EAF0">
+<svg width="34" height="34" viewBox="0 0 48 48" aria-hidden="true"><rect x="16" y="6" width="16" height="10" rx="3" fill="#F5B942"/><path d="M20 16 L12 30 M28 16 L36 30" stroke="#F5B942" stroke-width="2.5" stroke-linecap="round" fill="none"/><rect x="4" y="30" width="16" height="10" rx="3" fill="#F5B942"/><rect x="28" y="30" width="16" height="10" rx="3" fill="#6CC6FF"/><path d="M20 35 H28" stroke="#6CC6FF" stroke-width="2.5" stroke-dasharray="2 2"/></svg>
+<span style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 22px; letter-spacing: -0.5px">Pico<span style="color: #F5B942">DB</span></span>
+</a>
+<div style="flex: 1"></div>
+<div style="display: flex; flex-wrap: wrap; gap: 24px; font-size: 15px">
+<a href="#features" style="color: #A9B0C2">Features</a>
+<a href="#durability" style="color: #A9B0C2">Durability</a>
+<a href="#benchmarks" style="color: #A9B0C2">Benchmarks</a>
+<a href="#start" style="color: #A9B0C2">Quick start</a>
+</div>
+<a href="https://github.com/afreen-devx/picodb" style="display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border: 1px solid #343a46; border-radius: 10px; color: #E8EAF0; font-weight: 500; font-size: 15px; min-height: 44px; box-sizing: border-box">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg>
+GitHub
+</a>
+</nav>
+</header>
+
+<section id="top" style="max-width: 1160px; margin: 0 auto; padding: 88px 24px 72px; display: flex; flex-wrap: wrap; gap: 56px; align-items: center">
+<div style="flex: 1 1 460px; min-width: 0">
+<div style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid #343a46; border-radius: 999px; font-size: 13px; color: #A9B0C2; margin-bottom: 24px">
+<span style="width: 8px; height: 8px; border-radius: 50%; background: #57D19A"></span>
+72 tests passing · zero dependencies
+</div>
+<h1 style="font-family: 'Space Grotesk', sans-serif; font-size: 64px; line-height: 1.02; letter-spacing: -2px; margin: 0 0 22px; font-weight: 700">A database engine, built from the <span style="color: #F5B942">bytes</span> up.</h1>
+<p style="font-size: 19px; color: #A9B0C2; margin: 0 0 34px; max-width: 540px">PicoDB is a relational database written from scratch in pure Python. It has on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser and a query planner that picks indexes and join strategies.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<a href="https://github.com/afreen-devx/picodb" style="display: inline-flex; align-items: center; padding: 14px 22px; border-radius: 12px; background: #F5B942; color: #1A1405; font-weight: 600; min-height: 48px; box-sizing: border-box">View on GitHub</a>
+<a href="#start" style="display: inline-flex; align-items: center; padding: 14px 22px; border-radius: 12px; border: 1px solid #343a46; color: #E8EAF0; font-weight: 500; min-height: 48px; box-sizing: border-box">Quick start</a>
+</div>
+</div>
+<div style="flex: 1 1 480px; min-width: 0; border: 1px solid #262B35; border-radius: 16px; background: #14171D; overflow: hidden; box-shadow: 0 30px 80px rgba(0,0,0,0.45)">
+<div style="display: flex; align-items: center; gap: 7px; padding: 12px 16px; border-bottom: 1px solid #262B35; background: #181B22">
+<span style="width: 11px; height: 11px; border-radius: 50%; background: #3A3F4B"></span><span style="width: 11px; height: 11px; border-radius: 50%; background: #3A3F4B"></span><span style="width: 11px; height: 11px; border-radius: 50%; background: #3A3F4B"></span>
+<span style="margin-left: 10px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #7D8597">python -m picodb shop.db</span>
+</div>
+<pre style="margin: 0; padding: 22px 20px; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 1.7; color: #C9CEDA; overflow-x: auto; white-space: pre"><span style="color: #7D8597">picodb&gt;</span> EXPLAIN SELECT c.name, SUM(o.amount)
+   <span style="color: #7D8597">...&gt;</span> FROM orders o JOIN customers c
+   <span style="color: #7D8597">...&gt;</span> ON c.id = o.customer_id GROUP BY c.name;
+
+<span style="color: #FF9E64">Project</span> (c.name, SUM(o.amount))
+  -&gt; <span style="color: #57D19A">HashAggregate</span> BY (c.name)
+    -&gt; <span style="color: #C792EA">IndexNestedLoopJoin</span> customers AS c
+         USING __pk_customers_id
+      -&gt; <span style="color: #6CC6FF">SeqScan</span> orders AS o
+
+<span style="color: #7D8597">picodb&gt;</span> SELECT name FROM customers WHERE id = 1;
+<span style="color: #6CC6FF">name</span>
+Asha
+<span style="color: #57D19A">(1 row)</span></pre>
+</div>
+</section>
+
+<section style="border-top: 1px solid #22262F; border-bottom: 1px solid #22262F; background: #12151A">
+<div style="max-width: 1160px; margin: 0 auto; padding: 40px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px">
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #F5B942; line-height: 1.1">640×</div><div style="color: #A9B0C2; font-size: 15px">faster lookups once an index exists</div></div>
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #6CC6FF; line-height: 1.1">1,700</div><div style="color: #A9B0C2; font-size: 15px">random queries checked against SQLite</div></div>
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #57D19A; line-height: 1.1">72</div><div style="color: #A9B0C2; font-size: 15px">tests, including injected crashes</div></div>
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #E8EAF0; line-height: 1.1">0</div><div style="color: #A9B0C2; font-size: 15px">third-party dependencies</div></div>
+</div>
+</section>
+
+<section id="features" style="max-width: 1160px; margin: 0 auto; padding: 96px 24px 40px">
+<p style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #F5B942; letter-spacing: 1px; margin: 0 0 12px">WHAT'S INSIDE</p>
+<h2 style="font-family: 'Space Grotesk', sans-serif; font-size: 42px; letter-spacing: -1px; line-height: 1.1; margin: 0 0 44px; max-width: 700px">Every layer of a real database, written by hand.</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px">
+<div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="8" y="2" width="8" height="5" rx="1"/><rect x="2" y="17" width="8" height="5" rx="1"/><rect x="14" y="17" width="8" height="5" rx="1"/><path d="M10 7 6 17M14 7l4 10"/></svg>
+<h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">B+tree storage</h3>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">Fixed 4 KiB pages on disk. Nodes split by byte size, and leaves link together so range scans never revisit parents.</p>
+</div>
+<div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6CC6FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+<h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">Crash-safe write-ahead log</h3>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">Every commit goes to a checksummed log first. After a crash the log is replayed or thrown away, never half-applied.</p>
+</div>
+<div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#57D19A" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 5-6"/></svg>
+<h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">Query planner</h3>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">Finds the predicates an index can answer, merges ranges, and picks the cheapest way to read each table.</p>
+</div>
+<div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#C792EA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>
+<h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">Three join strategies</h3>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">Index nested-loop, hash join or nested-loop, chosen per table. INNER, LEFT and CROSS joins with aliases.</p>
+</div>
+<div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FF9E64" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+<h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">Real transactions</h3>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">BEGIN, COMMIT and ROLLBACK, plus statement-level atomicity: a failed statement never leaves partial rows.</p>
+</div>
+<div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
+<svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#F5B942" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+<h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">PicoDB Studio</h3>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">A browser UI with a SQL editor, live results and the query plan drawn as a tree. Run it with one command.</p>
+</div>
+</div>
+</section>
+
+<section id="durability" style="max-width: 1160px; margin: 0 auto; padding: 80px 24px 40px">
+<p style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #6CC6FF; letter-spacing: 1px; margin: 0 0 12px">DURABILITY</p>
+<h2 style="font-family: 'Space Grotesk', sans-serif; font-size: 42px; letter-spacing: -1px; line-height: 1.1; margin: 0 0 16px">How a commit survives a crash.</h2>
+<p style="color: #A9B0C2; font-size: 17px; max-width: 640px; margin: 0 0 40px">The file always ends up at a transaction boundary. Tests prove it by killing the process at each step.</p>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px">
+<div style="border: 1px solid #262B35; border-radius: 14px; padding: 20px; background: #14171D"><div style="font-family: 'JetBrains Mono', monospace; color: #7D8597; font-size: 13px">01</div><div style="font-weight: 600; margin: 8px 0 4px">Write the log</div><div style="color: #A9B0C2; font-size: 14px">Changed pages go to the WAL, each with a CRC32 checksum.</div></div>
+<div style="border: 1px solid #262B35; border-radius: 14px; padding: 20px; background: #14171D"><div style="font-family: 'JetBrains Mono', monospace; color: #7D8597; font-size: 13px">02</div><div style="font-weight: 600; margin: 8px 0 4px">Seal it</div><div style="color: #A9B0C2; font-size: 14px">A commit record with a chained checksum and frame count.</div></div>
+<div style="border: 1px solid #F5B942; border-radius: 14px; padding: 20px; background: #1C1A14"><div style="font-family: 'JetBrains Mono', monospace; color: #F5B942; font-size: 13px">03 · COMMIT POINT</div><div style="font-weight: 600; margin: 8px 0 4px">fsync</div><div style="color: #C9CEDA; font-size: 14px">Once this returns, the transaction is durable.</div></div>
+<div style="border: 1px solid #262B35; border-radius: 14px; padding: 20px; background: #14171D"><div style="font-family: 'JetBrains Mono', monospace; color: #7D8597; font-size: 13px">04</div><div style="font-weight: 600; margin: 8px 0 4px">Apply</div><div style="color: #A9B0C2; font-size: 14px">Pages are copied into the main file and fsynced.</div></div>
+<div style="border: 1px solid #262B35; border-radius: 14px; padding: 20px; background: #14171D"><div style="font-family: 'JetBrains Mono', monospace; color: #7D8597; font-size: 13px">05</div><div style="font-weight: 600; margin: 8px 0 4px">Clean up</div><div style="color: #A9B0C2; font-size: 14px">The WAL is deleted. On restart, a leftover WAL is replayed or discarded.</div></div>
+</div>
+</section>
+
+<section id="benchmarks" style="max-width: 1160px; margin: 0 auto; padding: 80px 24px 40px">
+<p style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #57D19A; letter-spacing: 1px; margin: 0 0 12px">BENCHMARKS</p>
+<h2 style="font-family: 'Space Grotesk', sans-serif; font-size: 42px; letter-spacing: -1px; line-height: 1.1; margin: 0 0 36px">Measured, not guessed.</h2>
+<div style="border: 1px solid #262B35; border-radius: 16px; overflow-x: auto; background: #14171D">
+<table style="width: 100%; border-collapse: collapse; font-size: 15px; min-width: 560px">
+<thead><tr style="text-align: left; color: #7D8597; font-size: 13px"><th style="padding: 14px 22px; border-bottom: 1px solid #262B35; font-weight: 500">Operation · 20,000 rows</th><th style="padding: 14px 22px; border-bottom: 1px solid #262B35; font-weight: 500; text-align: right">Time</th><th style="padding: 14px 22px; border-bottom: 1px solid #262B35; font-weight: 500; text-align: right">Throughput</th></tr></thead>
+<tbody style="font-family: 'JetBrains Mono', monospace; font-size: 14px">
+<tr><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; font-family: Inter, sans-serif">Insert in one transaction</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right">3.93 s</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right; color: #A9B0C2">5,090 rows/s</td></tr>
+<tr><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; font-family: Inter, sans-serif">Lookup, no index</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right">43.18 ms</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right; color: #A9B0C2">23 queries/s</td></tr>
+<tr><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; font-family: Inter, sans-serif">Same lookup with an index</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right; color: #F5B942">0.07 ms</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right; color: #F5B942">640× faster</td></tr>
+<tr><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; font-family: Inter, sans-serif">20k × 20k join, hash join</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right">179.94 ms</td><td style="padding: 13px 22px; border-bottom: 1px solid #1F232B; text-align: right; color: #A9B0C2">111,145 rows/s</td></tr>
+<tr><td style="padding: 13px 22px; font-family: Inter, sans-serif">20k × 20k join, index nested-loop</td><td style="padding: 13px 22px; text-align: right">243.65 ms</td><td style="padding: 13px 22px; text-align: right; color: #A9B0C2">82,084 rows/s</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section id="start" style="max-width: 1160px; margin: 0 auto; padding: 80px 24px 96px; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start">
+<div style="flex: 1 1 340px; min-width: 0">
+<p style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #F5B942; letter-spacing: 1px; margin: 0 0 12px">QUICK START</p>
+<h2 style="font-family: 'Space Grotesk', sans-serif; font-size: 42px; letter-spacing: -1px; line-height: 1.1; margin: 0 0 16px">Running in under a minute.</h2>
+<p style="color: #A9B0C2; font-size: 17px; margin: 0">All you need is Python 3.10 or newer. No packages to install for the engine itself.</p>
+</div>
+<pre style="flex: 1 1 520px; min-width: 0; margin: 0; padding: 24px; border: 1px solid #262B35; border-radius: 16px; background: #14171D; font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 1.9; color: #C9CEDA; overflow-x: auto; white-space: pre"><span style="color: #7D8597"># get the code</span>
+git clone https://github.com/afreen-devx/picodb
+cd picodb
+
+<span style="color: #7D8597"># interactive SQL shell</span>
+python -m picodb shop.db
+
+<span style="color: #7D8597"># PicoDB Studio in your browser</span>
+python -m picodb.web shop.db
+
+<span style="color: #7D8597"># run all 72 tests</span>
+python -m pytest</pre>
+</section>
+
+<footer style="border-top: 1px solid #22262F">
+<div style="max-width: 1160px; margin: 0 auto; padding: 28px 24px; display: flex; flex-wrap: wrap; gap: 16px; align-items: center; color: #7D8597; font-size: 14px">
+<svg width="22" height="22" viewBox="0 0 48 48" aria-hidden="true"><rect x="16" y="6" width="16" height="10" rx="3" fill="#F5B942"/><path d="M20 16 L12 30 M28 16 L36 30" stroke="#F5B942" stroke-width="2.5" stroke-linecap="round" fill="none"/><rect x="4" y="30" width="16" height="10" rx="3" fill="#F5B942"/><rect x="28" y="30" width="16" height="10" rx="3" fill="#6CC6FF"/></svg>
+<span>PicoDB · built by Afreen · MIT License</span>
+<div style="flex: 1"></div>
+<a href="https://github.com/afreen-devx/picodb">github.com/afreen-devx/picodb</a>
+</div>
+</footer>
+
+</div>
+</body>
+</html>
