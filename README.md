@@ -28,9 +28,9 @@ I built PicoDB to understand what happens under `db.execute(...)`. It has no SQL
 | **Transactions** | `BEGIN` / `COMMIT` / `ROLLBACK`, plus **statement-level atomicity**. An undo log records each page touched, so a failed statement inside a transaction is rolled back without losing earlier work. |
 | **SQL** | `CREATE/DROP TABLE`, `CREATE [UNIQUE] INDEX`, `INSERT`, `SELECT`, `UPDATE`, `DELETE`. Queries support `INNER`/`LEFT`/`CROSS` `JOIN` with table aliases and `t.*`, subqueries (`IN (SELECT …)`, scalar and `EXISTS`, including correlated ones), `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` (by expression, alias or position), `LIMIT/OFFSET`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, aggregates and scalar functions. `?` parameters prevent SQL injection. |
 | **Correctness** | Three-valued `NULL` logic. `PRIMARY KEY`, `UNIQUE` and `NOT NULL` constraints. Strict column types. Syntax errors report the line and column. |
-| **Query planner** | Finds sargable predicates (`=`, `<`, `>=`, `BETWEEN`, constants on either side) and merges bounds on the same column into one range. It ranks unique equality above equality above range above a full scan. For each join it picks **index nested-loop** (equality on an indexed column), **hash join** (equality, no index) or **nested-loop** (anything else). `EXPLAIN` shows the chosen plan. |
+| **Query planner** | Finds sargable predicates (`=`, `<`, `>=`, `BETWEEN`, constants on either side) and merges bounds on the same column into one range. It ranks unique equality above equality above range above a full scan. For each join it picks **index nested-loop**, **hash join** or **nested-loop**, using a **cost model** fitted from measurements: table sizes, B+tree heights and row estimates decide between an index and a hash table. `EXPLAIN` shows the chosen plan and the costs it compared. |
 | **Executor** | Volcano/iterator model with SeqScan, IndexScan, three join operators, Filter, HashAggregate, Project, Sort and Limit. Rows stream through generators. |
-| **Testing** | 83 tests, including **differential testing against SQLite**: 2,500 random queries (500 joins and 800 subqueries), with random writes in between, must give the same answers as SQLite, both with and without indexes. |
+| **Testing** | 89 tests, including **differential testing against SQLite**: 2,500 random queries (500 joins and 800 subqueries), with random writes in between, must give the same answers as SQLite, both with and without indexes. |
 
 ## Quick start
 
@@ -41,6 +41,7 @@ python -m picodb.web demo.db      # PicoDB Studio in your browser
 python -m picodb demo.db < examples/demo.sql
 python -m pytest                  # run the test suite
 python bench/benchmark.py         # run the benchmarks
+python bench/join_crossover.py    # measure where hash join beats index join
 ```
 
 Use it as a library:
@@ -79,10 +80,10 @@ flowchart TD
 | `codec.py` | ~85 | Tagged binary encoding for values, rows and nodes |
 | `pager.py` | ~255 | Page I/O, LRU cache, WAL commit protocol, crash recovery, savepoints |
 | `btree.py` | ~220 | Insert with byte-balanced splits, lazy delete, point get, range scan |
-| `catalog.py` | ~115 | Table and index metadata, stored in its own B+tree |
+| `catalog.py` | ~125 | Table and index metadata (stored in its own B+tree) and row counts for the planner |
 | `lexer.py`, `parser.py`, `sqlast.py` | ~680 | SQL to AST, with precise error positions |
 | `expr.py` | ~300 | Evaluation, NULL semantics, total ordering, aggregates |
-| `planner.py` | ~520 | Name resolution, access-path and join-strategy selection, Volcano-style operators |
+| `planner.py` | ~610 | Name resolution, access paths, row estimates, cost-based join selection, Volcano-style operators |
 | `database.py` | ~470 | Statement dispatch, subqueries (plain and correlated), DML/DDL, constraints, transactions |
 | `cli.py` | ~140 | Interactive shell |
 | `web.py` | ~370 | PicoDB Studio: browser UI with query plan visualisation |
@@ -113,19 +114,45 @@ Joins form a left-deep tree: `FROM a JOIN b ON … JOIN c ON …` becomes `Join(
 ```
 picodb> EXPLAIN SELECT c.name, SUM(o.amount) FROM orders o
    ...>   JOIN customers c ON c.id = o.customer_id GROUP BY c.name;
-| Project (c.name, SUM(o.amount))                                                           |
-|   -> HashAggregate BY (c.name) [SUM(o.amount)]                                            |
-|     -> IndexNestedLoopJoin customers AS c USING __pk_customers_id ON c.id = o.customer_id |
-|       -> SeqScan orders AS o                                                              |
+Project (c.name, SUM(o.amount))
+  -> HashAggregate BY (c.name) [SUM(o.amount)]
+    -> IndexNestedLoopJoin customers AS c USING __pk_customers_id ON c.id = o.customer_id
+       [est. 8 outer rows: index cost 24 beats hash 34]
+      -> SeqScan orders AS o
 ```
 
 | Strategy | Chosen when | Cost |
 |---|---|---|
-| IndexNestedLoopJoin | equality on an **indexed** column of the new table | one B+tree probe per outer row |
-| HashJoin | equality, but no index | one scan to build a hash table, then O(1) probes |
+| IndexNestedLoopJoin | equality on an **indexed** column, when the cost model says it's cheaper | one B+tree probe per outer row |
+| HashJoin | equality with no index, or when the cost model says it's cheaper | one scan to build a hash table, then O(1) probes |
 | NestedLoopJoin | any other condition (`<`, `OR`, …) or `CROSS JOIN` | outer × inner (inner side materialized once) |
 
 Each strategy only produces *candidate* rows. A shared base class rechecks the full `ON` condition and adds NULL padding for unmatched `LEFT JOIN` rows, so all three strategies follow the same rules. Column names are resolved before execution. An unqualified name that exists in two tables is rejected as ambiguous, and an `ON` clause cannot refer to a table that is joined later.
+
+### How the planner chooses a join (cost model)
+
+When an equality join could use an index, the planner estimates both strategies and picks the cheaper:
+
+```
+index cost = outer rows × (index height + table height) × 1.5
+hash cost  = inner rows × 1.46  +  outer rows × 3.5
+```
+
+- **Outer rows** are estimated from the first table's access path: a unique match is 1 row, and a numeric range is interpolated between the index's minimum and maximum (`id <= 500` out of ids 1–20,000 gives about 500).
+- **Inner rows** come from row counts that the catalog keeps up to date on every `INSERT` and `DELETE`.
+- **Heights** come from walking each B+tree's leftmost path, a few page reads.
+
+The constants (microseconds per step) were fitted from `bench/join_crossover.py`, which forces each strategy and times it. On 20,000 users the planner picks the faster strategy at every size measured:
+
+| Orders joined | Index join | Hash join | Faster | Planner picks |
+|---:|---:|---:|---|---|
+| 100 | 1.1 ms | 33.7 ms | index | index |
+| 1,000 | 12.0 ms | 35.0 ms | index | index |
+| 4,000 | 47.8 ms | 49.7 ms | index | index |
+| 6,000 | 68.9 ms | 62.6 ms | hash | hash |
+| 20,000 | 232.5 ms | 152.5 ms | hash | hash |
+
+The crossover sits at about 5,000 outer rows: below it, one index lookup per row is cheaper than hashing the whole inner table. `EXPLAIN` prints the estimate and both costs, so the choice is never a mystery.
 
 ### How subqueries work
 
@@ -167,18 +194,18 @@ Every index key is `(sort_key(value), rowid)`. The same `sort_key` total orderin
 
 | Operation | Time | Throughput |
 |---|---:|---:|
-| Insert 20,000 rows (1 transaction) | 3.93 s | 5,090 rows/s |
-| CREATE INDEX on 20,000 rows | 2.19 s | |
-| Point lookup via PRIMARY KEY index | 0.07 ms | 13,464 queries/s |
-| Point lookup, no index (full scan) | 43.18 ms | 23.2 queries/s |
-| Same lookup after CREATE INDEX | 0.07 ms | **640x faster** |
-| Range scan via index (~4% of rows) | 3.99 ms | |
-| GROUP BY + ORDER BY over all rows | 43.12 ms | |
-| Join 20,000 × 20,000 rows (IndexNestedLoopJoin) | 243.65 ms | 82,084 rows/s |
-| Join 20,000 × 20,000 rows, no index (HashJoin) | 179.94 ms | 111,145 rows/s |
-| 100 autocommit inserts (fsync each) | 0.46 ms | 2,189 commits/s |
+| Insert 20,000 rows (1 transaction) | 4.09 s | 4,889 rows/s |
+| CREATE INDEX on 20,000 rows | 2.15 s | |
+| Point lookup via PRIMARY KEY index | 0.10 ms | 10,450 queries/s |
+| Point lookup, no index (full scan) | 36.86 ms | 27.1 queries/s |
+| Same lookup after CREATE INDEX | 0.09 ms | **415x faster** |
+| Range scan via index (~4% of rows) | 4.28 ms | |
+| GROUP BY + ORDER BY over all rows | 43.54 ms | |
+| Join all 20,000 orders to users (planner picks HashJoin) | 149.73 ms | 133,574 rows/s |
+| Join 500 orders to users (planner picks IndexNestedLoopJoin) | 7.21 ms | |
+| 100 autocommit inserts (fsync each) | 0.42 ms | 2,358 commits/s |
 
-When the whole outer table is joined, a hash join beats an index nested-loop join: building one hash table is cheaper than 20,000 separate B+tree probes. Index nested-loop wins when the outer side is small, for example after a selective `WHERE`. A cost-based planner would choose using row counts (see the roadmap).
+The two join rows show the cost model at work on the same tables: joining every order, building one hash table beats 20,000 separate B+tree lookups; joining 500 orders, the index wins, and the planner switches on its own. Timings vary by a few tens of percent from run to run on a shared machine.
 
 These numbers show the main point of the project: an index turns an O(n) scan into an O(log n) lookup, and batching writes in one transaction avoids an fsync per statement. Absolute numbers depend on the Python interpreter and the disk. The engine is pure Python and makes no attempt to compete with C databases.
 
@@ -190,6 +217,7 @@ These numbers show the main point of the project: an index turns an O(n) scan in
 | `test_recovery.py` | Crash after WAL commit is replayed. A torn WAL is discarded. A crash during DDL keeps the old schema. A garbage WAL is ignored. Data persists across reopen. |
 | `test_sql.py` | Parser errors with positions, NULL logic, operators, aggregates, GROUP BY/HAVING, constraints, types, parameters (including an injection attempt), transactions, statement atomicity, planner choices, joins (inner, left, anti-join, self, three-way, `t.*`, ambiguity errors, strategy selection). |
 | `test_differential.py` | **1,700 random queries checked against SQLite**: 1,200 single-table queries with random `UPDATE`/`DELETE` between them, and 500 random `INNER`/`LEFT` joins (including NULL keys and non-equi conditions), each run with and without indexes. The tests also confirm that every join strategy and index path was actually exercised. |
+| `test_cost_planner.py` | Row counts stay correct through inserts, deletes and rollback; range estimates interpolate between an index's min and max; a full join picks a hash join, a selective one picks the index, small tables prefer the index, and both strategies return identical rows. |
 | `test_subqueries.py` | `IN`, `NOT IN` (including the NULL edge cases), scalar and `EXISTS` subqueries, correlated subqueries (`EXISTS`, `NOT EXISTS`, per-row aggregates, inside `UPDATE`), index use on a subquery's result, and **800 more random subqueries checked against SQLite**, half of them correlated. |
 
 Run the whole suite with `python -m pytest` (Python 3.10+, no other dependencies). It finishes in about 15 seconds.
@@ -205,7 +233,8 @@ These are known gaps, each a natural next step:
 - [ ] Rewrite correlated subqueries into joins (decorrelation)
 - [ ] Free-page list, so pages from `DROP` and deletes are reused, plus `VACUUM`
 - [ ] Node merging and rebalancing on delete
-- [ ] Cost-based planning using table statistics (row counts, histograms)
+- [x] Cost-based join selection from row counts, B+tree heights and range interpolation
+- [ ] Histograms and distinct-value counts, for better estimates on skewed data
 - [ ] Overflow pages for rows larger than 1 KiB
 - [ ] Concurrency: a reader/writer lock or MVCC snapshots
 - [ ] Bulk-loading B+trees bottom-up for faster `CREATE INDEX`
