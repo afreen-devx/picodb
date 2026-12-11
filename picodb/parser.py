@@ -336,7 +336,10 @@ class Parser:
             return ast.Between(left, low, self.additive(), negated)
         if self.accept_kw("IN"):
             self.expect_op("(")
-            items = self.comma_list(self.expr)
+            if self.is_kw("SELECT"):
+                items = [ast.Subquery(self.select())]
+            else:
+                items = self.comma_list(self.expr)
             self.expect_op(")")
             return ast.InList(left, items, negated)
         if self.accept_kw("LIKE"):
@@ -386,6 +389,11 @@ class Parser:
             return ast.Literal(1)
         if self.accept_kw("FALSE"):
             return ast.Literal(0)
+        if self.accept_kw("EXISTS"):
+            self.expect_op("(")
+            sel = self.select()
+            self.expect_op(")")
+            return ast.Exists(sel)
         if t.kind == "IDENT":
             name = self.advance().value
             if self.accept_op("("):
@@ -399,6 +407,10 @@ class Parser:
                 return ast.Column(self.ident("column name"), table=name)
             return ast.Column(name)
         if self.accept_op("("):
+            if self.is_kw("SELECT"):
+                sel = self.select()
+                self.expect_op(")")
+                return ast.Subquery(sel)
             e = self.expr()
             self.expect_op(")")
             return e

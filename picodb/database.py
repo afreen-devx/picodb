@@ -93,6 +93,7 @@ class Database:
         # Every statement is atomic: on error, undo just this statement's writes.
         self.pager.savepoint()
         try:
+            stmt = self._materialize(stmt)
             result = self._dispatch(stmt)
         except BaseException:
             self.pager.restore()
@@ -102,6 +103,43 @@ class Database:
         if not self.in_transaction:
             self.pager.commit()
         return result
+
+    def _materialize(self, node):
+        """Run each (uncorrelated) subquery once and splice its result in as literals.
+
+        ``x IN (SELECT ...)`` becomes ``x IN (v1, v2, ...)``, a scalar
+        ``(SELECT ...)`` becomes its single value (NULL if no rows) and
+        ``EXISTS (SELECT ...)`` becomes 1 or 0. Because the result is a plain
+        constant, the planner can still use an index for ``col = (SELECT ...)``.
+        """
+        if isinstance(node, ast.InList) and len(node.items) == 1 and isinstance(node.items[0], ast.Subquery):
+            rows = self._subquery_rows(node.items[0].select, "IN")
+            return ast.InList(self._materialize(node.operand), [ast.Literal(r[0]) for r in rows], node.negated)
+        if isinstance(node, ast.Subquery):
+            rows = self._subquery_rows(node.select, "a scalar subquery")
+            return ast.Literal(rows[0][0] if rows else None)
+        if isinstance(node, ast.Exists):
+            return ast.Literal(1 if self._subquery_rows(node.select, None) else 0)
+        if dataclasses.is_dataclass(node) and not isinstance(node, type):
+            changes = {f.name: self._materialize(getattr(node, f.name)) for f in dataclasses.fields(node)}
+            return dataclasses.replace(node, **changes)
+        if isinstance(node, list):
+            return [self._materialize(x) for x in node]
+        if isinstance(node, tuple):
+            return tuple(self._materialize(x) for x in node)
+        return node
+
+    def _subquery_rows(self, select: ast.Select, one_column_for) -> list:
+        try:
+            res = self._select(self._materialize(select))
+        except SchemaError as e:
+            if "no such column" in str(e) or "no such table or alias" in str(e):
+                raise SchemaError(f"{e} (correlated subqueries, which refer to the outer query, "
+                                  "are not supported yet)") from None
+            raise
+        if one_column_for and len(res.columns) != 1:
+            raise SchemaError(f"{one_column_for} must select exactly one column, not {len(res.columns)}")
+        return res.rows
 
     def _rollback(self) -> None:
         self.pager.rollback()
