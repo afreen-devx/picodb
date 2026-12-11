@@ -5,8 +5,10 @@ A SELECT becomes a tree of operators, each a generator of row environments:
     Limit -> Sort -> [Having] -> Project -> [Aggregate] -> Filter(WHERE) -> Joins -> Scan
 
 Joins form a left-deep tree. For each joined table the planner picks
-IndexNestedLoopJoin (equality on an indexed column), HashJoin (equality, no
-index) or NestedLoopJoin (anything else), and supports INNER, LEFT and CROSS.
+IndexNestedLoopJoin, HashJoin or NestedLoopJoin, and supports INNER, LEFT and
+CROSS. When an equality join could use an index, a small cost model decides
+between the index and a hash table, from the estimated number of outer rows,
+the inner table's size and the B+trees' heights (see "Cost model" below).
 
 The planner's main job is choosing the access path: a full ``SeqScan`` or an
 ``IndexScan`` driven by a sargable predicate in the WHERE clause
@@ -24,6 +26,15 @@ from .expr import (ROWID, Accumulator, _AGG_KEY, _ROWID_KEY, aggregates_in,
                    column_refs, evaluate, is_constant, sort_key, truthy)
 
 _FLIP = {"=": "=", "<": ">", "<=": ">=", ">": "<", ">=": "<="}
+
+# Cost model. Units are roughly microseconds, fitted from bench/join_crossover.py:
+# an index join costs one B+tree descent (index, then table) per outer row; a hash
+# join reads the whole inner table once to build a hash table, then probes it.
+COST_PER_TREE_LEVEL = 1.5      # one level of an index or table lookup
+COST_HASH_BUILD_ROW = 1.46     # scan one inner row and add it to the hash table
+COST_HASH_PROBE_ROW = 3.5      # look up one outer row in the hash table
+EQ_SELECTIVITY = 0.1           # rows matching "col = x" on a non-unique index, without statistics
+RANGE_SELECTIVITY = 1 / 3      # rows matching a range we can't interpolate (text, open bounds)
 _SMALLEST_NON_NULL = ((1, float("-inf")),)
 OUT = "__out__"
 
@@ -109,8 +120,9 @@ class SingleRow(Operator):
 
 
 class SeqScan(Operator):
-    def __init__(self, pager, table, alias=None):
+    def __init__(self, pager, table, alias=None, est_rows=None):
         self.pager, self.table, self.alias = pager, table, alias or table.name
+        self.est_rows = est_rows
 
     def describe(self):
         return f"SeqScan {_name(self.table, self.alias)}"
@@ -123,11 +135,12 @@ class SeqScan(Operator):
 class IndexScan(Operator):
     """Range scan over an index whose keys are (sort_key(value), rowid)."""
 
-    def __init__(self, pager, table, index, lo, lo_inc, hi, hi_inc, has_lo, has_hi, alias=None):
+    def __init__(self, pager, table, index, lo, lo_inc, hi, hi_inc, has_lo, has_hi, alias=None, est_rows=None):
         self.pager, self.table, self.index = pager, table, index
         self.lo, self.lo_inc, self.hi, self.hi_inc = lo, lo_inc, hi, hi_inc
         self.has_lo, self.has_hi = has_lo, has_hi
         self.alias = alias or table.name
+        self.est_rows = est_rows
 
     def describe(self):
         c = self.index.column
@@ -169,6 +182,18 @@ class _Join(Operator):
     def __init__(self, left, pager, table, alias, on, kind):
         self.children = (left,)
         self.pager, self.table, self.alias, self.on, self.kind = pager, table, alias, on, kind
+        self.est_rows = None
+        self.costs = None  # (index cost, hash cost) when both strategies were possible
+
+    def cost_note(self) -> str:
+        if not self.costs:
+            return ""
+        idx, hsh = self.costs
+        outer = self.children[0].est_rows
+        rows = f"est. {outer:,} outer row{'' if outer == 1 else 's'}"
+        if isinstance(self, HashJoin):
+            return f" [{rows}: hash cost {hsh:,.0f} beats index {idx:,.0f}]"
+        return f" [{rows}: index cost {idx:,.0f} beats hash {hsh:,.0f}]"
 
     def detail(self) -> str:
         return f" ON {self.on.to_sql()}" if self.on is not None else ""
@@ -212,7 +237,7 @@ class HashJoin(_Join):
         self.right_col, self.left_expr = right_col, left_expr
 
     def detail(self):
-        return f" ON {self.on.to_sql()} [hash on {self.right_col}]"
+        return f" ON {self.on.to_sql()}" + (self.cost_note() or f" [hash on {self.right_col}]")
 
     def candidates(self, left_env):
         if not hasattr(self, "_buckets"):
@@ -235,7 +260,7 @@ class IndexNestedLoopJoin(_Join):
         self.index, self.left_expr = index, left_expr
 
     def detail(self):
-        return f" USING {self.index.name} ON {self.on.to_sql()}"
+        return f" USING {self.index.name} ON {self.on.to_sql()}{self.cost_note()}"
 
     def candidates(self, left_env):
         v = evaluate(self.left_expr, left_env)
@@ -386,8 +411,9 @@ def _sargable(conj, owns):
 
 def choose_access_path(pager, catalog, table, where, owns, alias=None):
     """Pick the cheapest scan: unique-equality > equality > range > full scan."""
+    n = catalog.row_count(table.name)
     if where is None:
-        return SeqScan(pager, table, alias)
+        return SeqScan(pager, table, alias, est_rows=n)
     indexed = {ix.column: ix for ix in catalog.indexes_on(table.name)}
     bounds: dict = {}
     for conj in split_conjuncts(where):
@@ -395,7 +421,7 @@ def choose_access_path(pager, catalog, table, where, owns, alias=None):
         if found and found[0] in indexed and all(v is not None for _, v in found[1]):
             bounds.setdefault(found[0], []).extend(found[1])
     if not bounds:
-        return SeqScan(pager, table, alias)
+        return SeqScan(pager, table, alias, est_rows=n)
 
     def rank(col):
         has_eq = any(op == "=" for op, _ in bounds[col])
@@ -415,11 +441,34 @@ def choose_access_path(pager, catalog, table, where, owns, alias=None):
             inc = op != "<"
             if not has_hi or k < sort_key(hi) or (k == sort_key(hi) and not inc):
                 hi, hi_inc, has_hi = v, inc, True
-    return IndexScan(pager, table, indexed[col], lo, lo_inc, hi, hi_inc, has_lo, has_hi, alias)
+    index = indexed[col]
+    if has_lo and has_hi and sort_key(lo) == sort_key(hi):
+        est = 1 if index.unique else max(1, round(n * EQ_SELECTIVITY))
+    else:
+        est = max(1, round(n * _range_fraction(pager, index, lo if has_lo else None, hi if has_hi else None)))
+    return IndexScan(pager, table, index, lo, lo_inc, hi, hi_inc, has_lo, has_hi, alias, est_rows=min(est, n))
+
+
+def _range_fraction(pager, index, lo, hi) -> float:
+    """Share of rows in [lo, hi], assuming numbers spread evenly between the index's min and max."""
+    tree = BTree(pager, index.root)
+    first = next(iter(tree.scan(_SMALLEST_NON_NULL)), None)
+    last = tree.max_key()
+    if first is None or last is None or first[0][0][0] != 1 or last[0][0] != 1:
+        return RANGE_SELECTIVITY  # empty, or not numeric: no basis for interpolation
+    lo_k, hi_k = sort_key(lo) if lo is not None else None, sort_key(hi) if hi is not None else None
+    if (lo_k and lo_k[0] != 1) or (hi_k and hi_k[0] != 1):
+        return RANGE_SELECTIVITY
+    vmin, vmax = first[0][0][1], last[0][1]
+    if vmax <= vmin:
+        return 1.0
+    a = max(vmin, lo_k[1]) if lo_k else vmin
+    b = min(vmax, hi_k[1]) if hi_k else vmax
+    return max(0.0, min(1.0, (b - a) / (vmax - vmin)))
 
 
 def choose_join(pager, catalog, scope, left, left_aliases, table, alias, join):
-    """Pick a join strategy: index nested loop > hash join > nested loop."""
+    """Pick a join strategy: for an equality, the cheaper of index join and hash join; else nested loop."""
     equi = []
     if join.on is not None:
         for conj in split_conjuncts(join.on):
@@ -431,13 +480,30 @@ def choose_join(pager, catalog, scope, left, left_aliases, table, alias, join):
                     equi.append((r, l))
                     break
     indexed = {ix.column: ix for ix in catalog.indexes_on(table.name)}
+    outer = left.est_rows if left.est_rows is not None else 1
+    inner = catalog.row_count(table.name)
+    hash_cost = inner * COST_HASH_BUILD_ROW + outer * COST_HASH_PROBE_ROW
+    node = None
     for r, l in equi:
         if r.name in indexed:
-            return IndexNestedLoopJoin(left, pager, table, alias, join.on, join.kind, indexed[r.name], l)
-    if equi:
+            index = indexed[r.name]
+            levels = BTree(pager, index.root).height() + BTree(pager, table.root).height()
+            index_cost = outer * levels * COST_PER_TREE_LEVEL
+            if hash_cost < index_cost:  # on a tie, prefer the index: it needs no memory for a hash table
+                node = HashJoin(left, pager, table, alias, join.on, join.kind, f"{alias}.{r.name}", l)
+            else:
+                node = IndexNestedLoopJoin(left, pager, table, alias, join.on, join.kind, index, l)
+            node.costs = (index_cost, hash_cost)
+            break
+    if node is None and equi:
         r, l = equi[0]
-        return HashJoin(left, pager, table, alias, join.on, join.kind, f"{alias}.{r.name}", l)
-    return NestedLoopJoin(left, pager, table, alias, join.on, join.kind)
+        node = HashJoin(left, pager, table, alias, join.on, join.kind, f"{alias}.{r.name}", l)
+    if node is not None:
+        node.est_rows = outer  # equi-join: about one match per outer row, as with a foreign key
+        return node
+    node = NestedLoopJoin(left, pager, table, alias, join.on, join.kind)
+    node.est_rows = outer * inner if join.on is None else max(1, round(outer * inner * RANGE_SELECTIVITY))
+    return node
 
 
 def _const_int(e, what):
