@@ -76,6 +76,7 @@ class Catalog:
         self.load()
 
     def load(self) -> None:
+        self._row_counts: dict[str, int] = {}  # cached table sizes for the planner
         self.tables: dict[str, TableInfo] = {}
         self.indexes: dict[str, IndexInfo] = {}
         for (kind, name), v in self.tree.scan():
@@ -84,6 +85,17 @@ class Catalog:
                 self.tables[name] = TableInfo(name, root, [ColumnInfo(*c) for c in cols])
             else:
                 self.indexes[name] = IndexInfo(name, *v)
+
+    def row_count(self, name: str) -> int:
+        """Rows in a table: counted once by walking its leaves, then kept up to date by DML."""
+        n = self._row_counts.get(name)
+        if n is None:
+            n = self._row_counts[name] = sum(1 for _ in BTree(self.tree.pager, self.table(name).root).scan())
+        return n
+
+    def adjust_row_count(self, name: str, delta: int) -> None:
+        if name in self._row_counts:
+            self._row_counts[name] += delta
 
     def table(self, name: str) -> TableInfo:
         try:
@@ -112,3 +124,4 @@ class Catalog:
             self.drop_index(ix.name)
         self.tree.delete(("table", name))
         del self.tables[name]
+        self._row_counts.pop(name, None)

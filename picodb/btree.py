@@ -202,6 +202,14 @@ class BTree:
             last = k
         return last
 
+    def height(self) -> int:
+        """Number of levels from the root to a leaf (1 for a single-page tree)."""
+        h, node = 1, self._get(self.root)
+        while not node.leaf:
+            node = self._get(node.vals[0])
+            h += 1
+        return h
+
     def stats(self) -> dict:
         height, leaves, internal, entries = 0, 0, 0, 0
         level = [self.root]
