@@ -1,7 +1,9 @@
 """Micro-benchmarks: python bench/benchmark.py [N_ROWS]
 
 Measures bulk insert, point lookups with and without an index, range scans,
-and the cost of durable (fsync'ed) autocommit writes vs. one transaction.
+joins (with the strategy the cost-based planner picks), and the cost of durable
+(fsync'ed) autocommit writes vs. one transaction. For the join crossover itself,
+see bench/join_crossover.py.
 """
 
 import os
@@ -68,13 +70,18 @@ def main(n=20_000):
         u = rng.randint(1, n)
         db.execute("INSERT INTO orders VALUES (?, ?, ?, ?)", (i, u, f"user{u}@example.com", rng.uniform(1, 500)))
     db.execute("COMMIT")
+
+    def strategy(sql):
+        plan = " ".join(r[0] for r in db.query("EXPLAIN " + sql))
+        return "HashJoin" if "HashJoin" in plan else "IndexNestedLoopJoin"
+
     q = "SELECT u.age, COUNT(*), SUM(o.total) FROM orders o JOIN users u ON u.id = o.user_id GROUP BY u.age"
     t = timed(lambda: db.query(q))
-    results.append((f"Join {n:,} x {n:,} rows (IndexNestedLoopJoin)", t, f"{n / t:,.0f} rows/s"))
-    db.execute("DROP INDEX idx_email")
-    q = "SELECT u.age, COUNT(*) FROM orders o JOIN users u ON u.email = o.user_email GROUP BY u.age"
-    t = timed(lambda: db.query(q))
-    results.append((f"Join {n:,} x {n:,} rows, no index (HashJoin)", t, f"{n / t:,.0f} rows/s"))
+    results.append((f"Join all {n:,} orders to users (planner picks {strategy(q)})", t, f"{n / t:,.0f} rows/s"))
+    q = ("SELECT u.age, COUNT(*), SUM(o.total) FROM orders o JOIN users u ON u.id = o.user_id "
+         "WHERE o.id <= 500 GROUP BY u.age")
+    t = timed(lambda: db.query(q), repeat=5)
+    results.append((f"Join 500 orders to users (planner picks {strategy(q)})", t, ""))
 
     db.execute("CREATE TABLE log (x INTEGER)")
     k = 100
