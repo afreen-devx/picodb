@@ -41,7 +41,7 @@ GitHub
 <div style="flex: 1 1 460px; min-width: 0">
 <div style="display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid #343a46; border-radius: 999px; font-size: 13px; color: #A9B0C2; margin-bottom: 24px">
 <span style="width: 8px; height: 8px; border-radius: 50%; background: #57D19A"></span>
-72 tests passing · zero dependencies
+79 tests passing · zero dependencies
 </div>
 <h1 style="font-family: 'Space Grotesk', sans-serif; font-size: 64px; line-height: 1.02; letter-spacing: -2px; margin: 0 0 22px; font-weight: 700">A database engine, built from the <span style="color: #F5B942">bytes</span> up.</h1>
 <p style="font-size: 19px; color: #A9B0C2; margin: 0 0 34px; max-width: 540px">PicoDB is a relational database written from scratch in pure Python. It has on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser and a query planner that picks indexes and join strategies.</p>
@@ -75,8 +75,8 @@ Asha
 <section style="border-top: 1px solid #22262F; border-bottom: 1px solid #22262F; background: #12151A">
 <div style="max-width: 1160px; margin: 0 auto; padding: 40px 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px">
 <div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #F5B942; line-height: 1.1">640×</div><div style="color: #A9B0C2; font-size: 15px">faster lookups once an index exists</div></div>
-<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #6CC6FF; line-height: 1.1">1,700</div><div style="color: #A9B0C2; font-size: 15px">random queries checked against SQLite</div></div>
-<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #57D19A; line-height: 1.1">72</div><div style="color: #A9B0C2; font-size: 15px">tests, including injected crashes</div></div>
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #6CC6FF; line-height: 1.1">2,100</div><div style="color: #A9B0C2; font-size: 15px">random queries checked against SQLite</div></div>
+<div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #57D19A; line-height: 1.1">79</div><div style="color: #A9B0C2; font-size: 15px">tests, including injected crashes</div></div>
 <div><div style="font-family: 'Space Grotesk', sans-serif; font-size: 44px; font-weight: 700; color: #E8EAF0; line-height: 1.1">0</div><div style="color: #A9B0C2; font-size: 15px">third-party dependencies</div></div>
 </div>
 </section>
@@ -103,7 +103,7 @@ Asha
 <div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
 <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#C792EA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="12" r="6"/><circle cx="15" cy="12" r="6"/></svg>
 <h3 style="font-family: 'Space Grotesk', sans-serif; font-size: 21px; margin: 16px 0 8px">Three join strategies</h3>
-<p style="margin: 0; color: #A9B0C2; font-size: 15px">Index nested-loop, hash join or nested-loop, chosen per table. INNER, LEFT and CROSS joins with aliases.</p>
+<p style="margin: 0; color: #A9B0C2; font-size: 15px">Index nested-loop, hash join or nested-loop, chosen per table. INNER, LEFT and CROSS joins, plus subqueries.</p>
 </div>
 <div style="border: 1px solid #262B35; border-radius: 16px; padding: 26px; background: #14171D">
 <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FF9E64" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
@@ -164,7 +164,7 @@ python -m picodb shop.db
 <span style="color: #7D8597"># PicoDB Studio in your browser</span>
 python -m picodb.web shop.db
 
-<span style="color: #7D8597"># run all 72 tests</span>
+<span style="color: #7D8597"># run all 79 tests</span>
 python -m pytest</pre>
 </section>
 
