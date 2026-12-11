@@ -26,11 +26,11 @@ I built PicoDB to understand what happens under `db.execute(...)`. It has no SQL
 | **Storage engine** | Fixed-size 4 KiB pages. An on-disk **B+tree** splits nodes by byte size and keeps leaves linked for range scans. The root page stays fixed, so a split never rewrites the catalog. |
 | **Durability** | A **redo write-ahead log** with per-frame CRC32 checksums and a commit record. After a crash, a committed WAL is replayed and a torn one is discarded. Fault-injection tests prove both cases. |
 | **Transactions** | `BEGIN` / `COMMIT` / `ROLLBACK`, plus **statement-level atomicity**. An undo log records each page touched, so a failed statement inside a transaction is rolled back without losing earlier work. |
-| **SQL** | `CREATE/DROP TABLE`, `CREATE [UNIQUE] INDEX`, `INSERT`, `SELECT`, `UPDATE`, `DELETE`. Queries support `INNER`/`LEFT`/`CROSS` `JOIN` with table aliases and `t.*`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` (by expression, alias or position), `LIMIT/OFFSET`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, aggregates and scalar functions. `?` parameters prevent SQL injection. |
+| **SQL** | `CREATE/DROP TABLE`, `CREATE [UNIQUE] INDEX`, `INSERT`, `SELECT`, `UPDATE`, `DELETE`. Queries support `INNER`/`LEFT`/`CROSS` `JOIN` with table aliases and `t.*`, subqueries (`IN (SELECT …)`, scalar and `EXISTS`), `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` (by expression, alias or position), `LIMIT/OFFSET`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, aggregates and scalar functions. `?` parameters prevent SQL injection. |
 | **Correctness** | Three-valued `NULL` logic. `PRIMARY KEY`, `UNIQUE` and `NOT NULL` constraints. Strict column types. Syntax errors report the line and column. |
 | **Query planner** | Finds sargable predicates (`=`, `<`, `>=`, `BETWEEN`, constants on either side) and merges bounds on the same column into one range. It ranks unique equality above equality above range above a full scan. For each join it picks **index nested-loop** (equality on an indexed column), **hash join** (equality, no index) or **nested-loop** (anything else). `EXPLAIN` shows the chosen plan. |
 | **Executor** | Volcano/iterator model with SeqScan, IndexScan, three join operators, Filter, HashAggregate, Project, Sort and Limit. Rows stream through generators. |
-| **Testing** | 72 tests, including **differential testing against SQLite**: 1,700 random queries (500 of them joins), with random writes in between, must give the same answers as SQLite, both with and without indexes. |
+| **Testing** | 79 tests, including **differential testing against SQLite**: 2,100 random queries (500 joins and 400 subqueries), with random writes in between, must give the same answers as SQLite, both with and without indexes. |
 
 ## Quick start
 
@@ -83,7 +83,7 @@ flowchart TD
 | `lexer.py`, `parser.py`, `sqlast.py` | ~680 | SQL to AST, with precise error positions |
 | `expr.py` | ~300 | Evaluation, NULL semantics, total ordering, aggregates |
 | `planner.py` | ~520 | Name resolution, access-path and join-strategy selection, Volcano-style operators |
-| `database.py` | ~365 | Statement dispatch, DML/DDL, constraints, transactions |
+| `database.py` | ~410 | Statement dispatch, subquery materialization, DML/DDL, constraints, transactions |
 | `cli.py` | ~140 | Interactive shell |
 | `web.py` | ~370 | PicoDB Studio: browser UI with query plan visualisation |
 
@@ -126,6 +126,19 @@ picodb> EXPLAIN SELECT c.name, SUM(o.amount) FROM orders o
 | NestedLoopJoin | any other condition (`<`, `OR`, …) or `CROSS JOIN` | outer × inner (inner side materialized once) |
 
 Each strategy only produces *candidate* rows. A shared base class rechecks the full `ON` condition and adds NULL padding for unmatched `LEFT JOIN` rows, so all three strategies follow the same rules. Column names are resolved before execution. An unqualified name that exists in two tables is rejected as ambiguous, and an `ON` clause cannot refer to a table that is joined later.
+
+### How subqueries work
+
+Before a statement is planned, each subquery runs once and its result is spliced in as constants: `x IN (SELECT …)` becomes `x IN (v1, v2, …)`, a scalar `(SELECT …)` becomes its value (NULL if it returns no rows) and `EXISTS (…)` becomes 1 or 0. Because the result is a plain constant, the planner can still use an index:
+
+```
+picodb> EXPLAIN SELECT id FROM orders WHERE amount = (SELECT MAX(amount) FROM orders);
+| Project (id)                                                       |
+|   -> Filter (amount = 4200.0)                                      |
+|     -> IndexScan orders USING idx_orders_amount (amount = 4200.0)  |
+```
+
+Correlated subqueries, which refer to a column of the outer query, are rejected with a clear error for now.
 
 ### How indexes stay consistent with table scans
 
@@ -170,6 +183,7 @@ These numbers show the main point of the project: an index turns an O(n) scan in
 | `test_recovery.py` | Crash after WAL commit is replayed. A torn WAL is discarded. A crash during DDL keeps the old schema. A garbage WAL is ignored. Data persists across reopen. |
 | `test_sql.py` | Parser errors with positions, NULL logic, operators, aggregates, GROUP BY/HAVING, constraints, types, parameters (including an injection attempt), transactions, statement atomicity, planner choices, joins (inner, left, anti-join, self, three-way, `t.*`, ambiguity errors, strategy selection). |
 | `test_differential.py` | **1,700 random queries checked against SQLite**: 1,200 single-table queries with random `UPDATE`/`DELETE` between them, and 500 random `INNER`/`LEFT` joins (including NULL keys and non-equi conditions), each run with and without indexes. The tests also confirm that every join strategy and index path was actually exercised. |
+| `test_subqueries.py` | `IN`, `NOT IN` (including the NULL edge cases), scalar and `EXISTS` subqueries, subqueries inside `UPDATE`/`DELETE`, index use on a subquery's result, and **400 more random subqueries checked against SQLite**. |
 
 Run the whole suite with `python -m pytest` (Python 3.10+, no other dependencies). It finishes in about 15 seconds.
 
@@ -179,7 +193,8 @@ These are known gaps, each a natural next step:
 
 - [x] `JOIN`s: index nested-loop, hash join and nested-loop, with `INNER`/`LEFT`/`CROSS`
 - [ ] Push `WHERE` predicates below joins, and reorder joins
-- [ ] Subqueries (`IN (SELECT …)`, `EXISTS`)
+- [x] Subqueries: `IN (SELECT …)`, scalar and `EXISTS`
+- [ ] Correlated subqueries (referring to the outer query)
 - [ ] Free-page list, so pages from `DROP` and deletes are reused, plus `VACUUM`
 - [ ] Node merging and rebalancing on delete
 - [ ] Cost-based planning using table statistics (row counts, histograms)
