@@ -1,4 +1,4 @@
-"""Subqueries: IN (SELECT ...), scalar subqueries and EXISTS.
+"""Subqueries: IN (SELECT ...), scalar subqueries and EXISTS, plain and correlated.
 
 Unit tests plus differential tests against SQLite.
 """
@@ -63,8 +63,39 @@ def test_subqueries_in_update_and_delete(shop):
 def test_subquery_errors(shop):
     with pytest.raises(SchemaError, match="exactly one column"):
         shop.query("SELECT 1 FROM customers WHERE id IN (SELECT id, name FROM customers)")
-    with pytest.raises(SchemaError, match="correlated"):
-        shop.query("SELECT name FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.id)")
+    with pytest.raises(SchemaError, match="no such column"):
+        shop.query("SELECT name FROM customers c WHERE EXISTS (SELECT 1 FROM orders o WHERE o.customer_id = c.nope)")
+
+
+# ------------------------------------------------- correlated subqueries
+def test_correlated_exists_and_not_exists(shop):
+    assert shop.query("SELECT c.name FROM customers c WHERE EXISTS "
+                      "(SELECT 1 FROM orders o WHERE o.customer_id = c.id) ORDER BY c.name") == [("Asha",), ("Rahul",)]
+    assert shop.query("SELECT name FROM customers c WHERE NOT EXISTS "
+                      "(SELECT 1 FROM orders WHERE customer_id = c.id)") == [("Meera",)]
+
+
+def test_correlated_scalar_subquery(shop):
+    rows = shop.query("SELECT c.name, (SELECT SUM(amount) FROM orders WHERE customer_id = c.id) AS spent "
+                      "FROM customers c ORDER BY c.id")
+    assert rows == [("Asha", 30.0), ("Rahul", 5.0), ("Meera", None)]
+    # orders bigger than that customer's own average
+    assert shop.query("SELECT id FROM orders o WHERE amount > "
+                      "(SELECT AVG(amount) FROM orders WHERE customer_id = o.customer_id)") == [(2,)]
+
+
+def test_correlated_in_and_in_update(shop):
+    assert shop.query("SELECT name FROM customers c WHERE 20.0 IN "
+                      "(SELECT amount FROM orders WHERE customer_id = c.id)") == [("Asha",)]
+    assert shop.execute("UPDATE customers SET city = 'VIP' WHERE "
+                        "(SELECT COUNT(*) FROM orders WHERE customer_id = customers.id) >= 2").rowcount == 1
+    assert shop.query("SELECT name FROM customers WHERE city = 'VIP'") == [("Asha",)]
+
+
+def test_correlated_subquery_shows_in_plan(shop):
+    plan = "\n".join(r[0] for r in shop.query(
+        "EXPLAIN SELECT name FROM customers c WHERE EXISTS (SELECT 1 FROM orders WHERE customer_id = c.id)"))
+    assert "Filter (EXISTS (correlated subquery))" in plan
 
 
 # --------------------------------------------------------- differential
@@ -104,4 +135,25 @@ def test_random_subqueries_match_sqlite(path, use_indexes):
     for _ in range(200):
         sql = _rand_subquery_query(rng)
         _assert_same(sql, ours.query(sql), ref.execute(sql).fetchall())
+        sql = _rand_correlated_query(rng)
+        _assert_same(sql, ours.query(sql), ref.execute(sql).fetchall())
     ours.close()
+
+
+def _rand_correlated_query(rng):
+    """A random query whose subquery refers to the outer row (t.a, t.id or t.b)."""
+    link = rng.choice(["u.tid = t.a", "u.tid = t.id", "u.w = t.b", "u.tid < t.a"])
+    extra = f" AND u.w {rng.choice(['=', '!='])} '{rng.choice(WORDS[:-1])}'" if rng.random() < 0.4 else ""
+    outer = f" AND {_rand_predicate(rng)}" if rng.random() < 0.4 else ""
+    shape = rng.randrange(4)
+    if shape == 0:
+        neg = "NOT " if rng.random() < 0.5 else ""
+        return f"SELECT t.id FROM t WHERE {neg}EXISTS (SELECT 1 FROM u WHERE {link}{extra}){outer} ORDER BY t.id"
+    if shape == 1:
+        agg = rng.choice(["COUNT(*)", "SUM(u.tid)", "MAX(u.w)", "MIN(u.id)"])
+        return f"SELECT t.id, (SELECT {agg} FROM u WHERE {link}{extra}) FROM t WHERE 1 = 1{outer} ORDER BY t.id"
+    if shape == 2:
+        k = rng.randint(0, 4)
+        return f"SELECT t.id FROM t WHERE (SELECT COUNT(*) FROM u WHERE {link}{extra}) > {k}{outer} ORDER BY t.id"
+    neg = "NOT " if rng.random() < 0.4 else ""
+    return f"SELECT t.id FROM t WHERE t.a {neg}IN (SELECT u.tid FROM u WHERE u.w = t.b){outer} ORDER BY t.id"
