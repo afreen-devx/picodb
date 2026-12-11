@@ -135,6 +135,28 @@ class Exists(Expr):
 
 
 @dataclass(eq=False)
+class Correlated(Expr):
+    """A subquery that refers to the outer query, so it runs once per outer row.
+
+    ``kind`` is 'scalar', 'exists' or 'in'; ``runner(env)`` (set by the
+    database) returns the subquery's rows for the outer row ``env``.
+    """
+    kind: str
+    select: object
+    operand: Optional[Expr] = None
+    negated: bool = False
+    runner: object = None
+
+    def to_sql(self):
+        if self.kind == "exists":
+            return "EXISTS (correlated subquery)"
+        if self.kind == "in":
+            neg = "NOT " if self.negated else ""
+            return f"{self.operand.to_sql()} {neg}IN (correlated subquery)"
+        return "(correlated subquery)"
+
+
+@dataclass(eq=False)
 class FuncCall(Expr):
     name: str
     args: list

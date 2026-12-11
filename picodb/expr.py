@@ -189,6 +189,14 @@ def evaluate(e: ast.Expr, env: dict):
         return _scalar(e, [evaluate(a, env) for a in e.args])
     if t is ast.Param:
         raise SchemaError("unbound parameter")
+    if t is ast.Correlated:
+        rows = e.runner(env)
+        if e.kind == "exists":
+            return 1 if rows else 0
+        if e.kind == "scalar":
+            return rows[0][0] if rows else None
+        items = [ast.Literal(r[0]) for r in rows]
+        return evaluate(ast.InList(ast.Literal(evaluate(e.operand, env)), items, e.negated), env)
     if t in (ast.Subquery, ast.Exists):
         raise SchemaError("subquery was not materialized")
     raise TypeError(f"cannot evaluate {t.__name__}")
@@ -250,6 +258,8 @@ def walk(e):
     elif isinstance(e, ast.FuncCall):
         for a in e.args:
             yield from walk(a)
+    elif isinstance(e, ast.Correlated) and e.operand is not None:
+        yield from walk(e.operand)
 
 
 def aggregates_in(e) -> list:
@@ -265,7 +275,8 @@ def columns_in(e) -> set:
 
 
 def is_constant(e) -> bool:
-    return not columns_in(e) and not aggregates_in(e)
+    return (not columns_in(e) and not aggregates_in(e)
+            and not any(isinstance(n, ast.Correlated) for n in walk(e)))
 
 
 class Accumulator:
