@@ -242,6 +242,7 @@ class Database:
             for ix in indexes:
                 self._check_unique(ix, values[table.position(ix.column)], rowid)
             tree.insert(rowid, values)
+            self.catalog.adjust_row_count(table.name, 1)
             for ix in indexes:
                 BTree(self.pager, ix.root).insert(
                     (sort_key(values[table.position(ix.column)]), rowid), None)
@@ -283,6 +284,7 @@ class Database:
             for ix in indexes:
                 BTree(self.pager, ix.root).delete((sort_key(env[ix.column]), rowid))
             tree.delete(rowid)
+        self.catalog.adjust_row_count(table.name, -len(targets))
         return Result(rowcount=len(targets), message=f"DELETE {len(targets)}")
 
     def _allocate_rowid(self, table: TableInfo, tree: BTree) -> int:
