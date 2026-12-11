@@ -118,6 +118,23 @@ class Like(Expr):
 
 
 @dataclass(eq=False)
+class Subquery(Expr):
+    """A parenthesised SELECT used as a value or as the list of an IN."""
+    select: object
+
+    def to_sql(self):
+        return "(subquery)"
+
+
+@dataclass(eq=False)
+class Exists(Expr):
+    select: object
+
+    def to_sql(self):
+        return "EXISTS (subquery)"
+
+
+@dataclass(eq=False)
 class FuncCall(Expr):
     name: str
     args: list

@@ -161,6 +161,8 @@ def evaluate(e: ast.Expr, env: dict):
             r = True
         return _bool(r if r is None or not e.negated else not r)
     if t is ast.InList:
+        if not e.items:  # e.g. an IN subquery that returned no rows
+            return _bool(e.negated)
         v = evaluate(e.operand, env)
         if v is None:
             return None
@@ -187,6 +189,8 @@ def evaluate(e: ast.Expr, env: dict):
         return _scalar(e, [evaluate(a, env) for a in e.args])
     if t is ast.Param:
         raise SchemaError("unbound parameter")
+    if t in (ast.Subquery, ast.Exists):
+        raise SchemaError("subquery was not materialized")
     raise TypeError(f"cannot evaluate {t.__name__}")
 
 
