@@ -167,7 +167,7 @@ These numbers show the main point of the project: an index turns an O(n) scan in
 | `test_sql.py` | Parser errors with positions, NULL logic, operators, aggregates, GROUP BY/HAVING, constraints, types, parameters (including an injection attempt), transactions, statement atomicity, planner choices, joins (inner, left, anti-join, self, three-way, `t.*`, ambiguity errors, strategy selection). |
 | `test_differential.py` | **1,700 random queries checked against SQLite**: 1,200 single-table queries with random `UPDATE`/`DELETE` between them, and 500 random `INNER`/`LEFT` joins (including NULL keys and non-equi conditions), each run with and without indexes. The tests also confirm that every join strategy and index path was actually exercised. |
 
-CI runs the suite on Python 3.10–3.13 (`.github/workflows/ci.yml`).
+Run the whole suite with `python -m pytest` (Python 3.10+, no other dependencies). It finishes in about 15 seconds.
 
 ## Limitations and roadmap
 
