@@ -37,6 +37,7 @@ I built PicoDB to understand what happens under `db.execute(...)`. It has no SQL
 ```bash
 git clone https://github.com/afreen-devx/picodb && cd picodb
 python -m picodb demo.db          # interactive shell (Python 3.10+)
+python -m picodb.web demo.db      # PicoDB Studio in your browser
 python -m picodb demo.db < examples/demo.sql
 python -m pytest                  # run the test suite
 python bench/benchmark.py         # run the benchmarks
@@ -52,6 +53,8 @@ with picodb.connect("app.db") as db:
     db.execute("INSERT INTO notes VALUES (?, ?)", (1, "hello"))
     print(db.query("SELECT body FROM notes WHERE id = ?", (1,)))   # [('hello',)]
 ```
+
+**PicoDB Studio** (`picodb/web.py`) is a small browser UI built on the standard library's `http.server`. It has a SQL editor, a results table, the query plan drawn as a tree, and a sidebar with each table's columns, row count and B+tree height. Click **Load sample data**, then try the example buttons.
 
 Shell meta-commands: `.tables`, `.schema [table]`, `.stats [table]` (B+tree height, page counts, I/O counters), `.timer on`, `.read file.sql`.
 
@@ -82,6 +85,7 @@ flowchart TD
 | `planner.py` | ~520 | Name resolution, access-path and join-strategy selection, Volcano-style operators |
 | `database.py` | ~365 | Statement dispatch, DML/DDL, constraints, transactions |
 | `cli.py` | ~140 | Interactive shell |
+| `web.py` | ~370 | PicoDB Studio: browser UI with query plan visualisation |
 
 ### How a commit stays crash-safe
 
