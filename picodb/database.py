@@ -113,13 +113,22 @@ class Database:
         constant, the planner can still use an index for ``col = (SELECT ...)``.
         """
         if isinstance(node, ast.InList) and len(node.items) == 1 and isinstance(node.items[0], ast.Subquery):
-            rows = self._subquery_rows(node.items[0].select, "IN")
+            select = node.items[0].select
+            if self._outer_refs(select):
+                return self._correlated("in", select, "IN", self._materialize(node.operand), node.negated)
+            rows = self._subquery_rows(select, "IN")
             return ast.InList(self._materialize(node.operand), [ast.Literal(r[0]) for r in rows], node.negated)
         if isinstance(node, ast.Subquery):
+            if self._outer_refs(node.select):
+                return self._correlated("scalar", node.select, "a scalar subquery")
             rows = self._subquery_rows(node.select, "a scalar subquery")
             return ast.Literal(rows[0][0] if rows else None)
         if isinstance(node, ast.Exists):
+            if self._outer_refs(node.select):
+                return self._correlated("exists", node.select, None)
             return ast.Literal(1 if self._subquery_rows(node.select, None) else 0)
+        if isinstance(node, ast.Correlated):
+            return node
         if dataclasses.is_dataclass(node) and not isinstance(node, type):
             changes = {f.name: self._materialize(getattr(node, f.name)) for f in dataclasses.fields(node)}
             return dataclasses.replace(node, **changes)
@@ -129,14 +138,43 @@ class Database:
             return tuple(self._materialize(x) for x in node)
         return node
 
+    def _outer_refs(self, select: ast.Select) -> dict:
+        """Columns in ``select`` that none of its own tables provide: references to the outer query."""
+        if not select.table:
+            names, aliases = set(), set()
+        else:
+            sources = [(select.alias or select.table, select.table)] + [(j.alias or j.table, j.table) for j in select.joins]
+            aliases = {a for a, _ in sources}
+            names = {"rowid"}
+            for _, t in sources:
+                names.update(self.catalog.table(t).column_names)
+        names |= {i.alias for i in select.items if i.alias}
+        outer = {}
+        for col in _columns_outside_subqueries(select):
+            if (col.table is not None and col.table not in aliases) or (col.table is None and col.name not in names):
+                outer[col.key] = col
+        return outer
+
+    def _correlated(self, kind, select, one_column_for, operand=None, negated=False):
+        """Wrap a correlated subquery: re-run it per outer row, cached by the outer values it reads."""
+        keys = sorted(self._outer_refs(select))
+        cache = {}
+
+        def runner(env):
+            try:
+                values = tuple(env[k] for k in keys)
+            except KeyError as e:
+                raise SchemaError(f"no such column: {e.args[0]} (in a subquery)") from None
+            hit = cache.get(values)
+            if hit is None:
+                bound = _substitute_columns(select, dict(zip(keys, values)))
+                hit = cache[values] = self._subquery_rows(bound, one_column_for)
+            return hit
+
+        return ast.Correlated(kind, select, operand, negated, runner)
+
     def _subquery_rows(self, select: ast.Select, one_column_for) -> list:
-        try:
-            res = self._select(self._materialize(select))
-        except SchemaError as e:
-            if "no such column" in str(e) or "no such table or alias" in str(e):
-                raise SchemaError(f"{e} (correlated subqueries, which refer to the outer query, "
-                                  "are not supported yet)") from None
-            raise
+        res = self._select(self._materialize(select))
         if one_column_for and len(res.columns) != 1:
             raise SchemaError(f"{one_column_for} must select exactly one column, not {len(res.columns)}")
         return res.rows
@@ -366,6 +404,34 @@ def _coerce(value, col: ColumnInfo, table: str):
         if isinstance(value, str):
             return value
     raise TypeMismatch(f"{table}.{col.name} is {col.type}, cannot store {type(value).__name__} {value!r}")
+
+
+def _columns_outside_subqueries(node):
+    """Yield the Column nodes of a statement, without entering nested subqueries."""
+    if isinstance(node, ast.Column):
+        yield node
+    elif isinstance(node, (ast.Subquery, ast.Exists, ast.Correlated)):
+        return
+    elif dataclasses.is_dataclass(node) and not isinstance(node, type):
+        for f in dataclasses.fields(node):
+            yield from _columns_outside_subqueries(getattr(node, f.name))
+    elif isinstance(node, (list, tuple)):
+        for x in node:
+            yield from _columns_outside_subqueries(x)
+
+
+def _substitute_columns(node, values: dict):
+    """Copy of ``node`` with each Column whose key is in ``values`` replaced by a Literal."""
+    if isinstance(node, ast.Column):
+        return ast.Literal(values[node.key]) if node.key in values else node
+    if dataclasses.is_dataclass(node) and not isinstance(node, type):
+        return dataclasses.replace(node, **{f.name: _substitute_columns(getattr(node, f.name), values)
+                                            for f in dataclasses.fields(node)})
+    if isinstance(node, list):
+        return [_substitute_columns(x, values) for x in node]
+    if isinstance(node, tuple):
+        return tuple(_substitute_columns(x, values) for x in node)
+    return node
 
 
 def _has_params(node) -> bool:
