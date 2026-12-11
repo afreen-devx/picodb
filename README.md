@@ -1,6 +1,6 @@
 # PicoDB
 
-**A relational database engine built from scratch in pure Python, with no dependencies.** It has its own on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser, and a query planner that picks indexes, plus an interactive shell.
+**A relational database engine built from scratch in pure Python, with no dependencies.** It has its own on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser, and a query planner that picks indexes and join strategies, plus an interactive shell.
 
 ```
 picodb> CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, age INTEGER);
@@ -26,16 +26,16 @@ I built PicoDB to understand what happens under `db.execute(...)`. It has no SQL
 | **Storage engine** | Fixed-size 4 KiB pages. An on-disk **B+tree** splits nodes by byte size and keeps leaves linked for range scans. The root page stays fixed, so a split never rewrites the catalog. |
 | **Durability** | A **redo write-ahead log** with per-frame CRC32 checksums and a commit record. After a crash, a committed WAL is replayed and a torn one is discarded. Fault-injection tests prove both cases. |
 | **Transactions** | `BEGIN` / `COMMIT` / `ROLLBACK`, plus **statement-level atomicity**. An undo log records each page touched, so a failed statement inside a transaction is rolled back without losing earlier work. |
-| **SQL** | `CREATE/DROP TABLE`, `CREATE [UNIQUE] INDEX`, `INSERT`, `SELECT`, `UPDATE`, `DELETE`. Queries support `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` (by expression, alias or position), `LIMIT/OFFSET`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, aggregates and scalar functions. `?` parameters prevent SQL injection. |
+| **SQL** | `CREATE/DROP TABLE`, `CREATE [UNIQUE] INDEX`, `INSERT`, `SELECT`, `UPDATE`, `DELETE`. Queries support `INNER`/`LEFT`/`CROSS` `JOIN` with table aliases and `t.*`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` (by expression, alias or position), `LIMIT/OFFSET`, `IN`, `BETWEEN`, `LIKE`, `IS NULL`, aggregates and scalar functions. `?` parameters prevent SQL injection. |
 | **Correctness** | Three-valued `NULL` logic. `PRIMARY KEY`, `UNIQUE` and `NOT NULL` constraints. Strict column types. Syntax errors report the line and column. |
-| **Query planner** | Finds sargable predicates (`=`, `<`, `>=`, `BETWEEN`, constants on either side) and merges bounds on the same column into one range. It ranks unique equality above equality above range above a full scan. `EXPLAIN` shows the chosen plan. |
-| **Executor** | Volcano/iterator model with SeqScan, IndexScan, Filter, HashAggregate, Project, Sort and Limit operators. Rows stream through generators. |
-| **Testing** | 63 tests, including **differential testing against SQLite**: 1,200 random queries with interleaved random writes must give the same answers as SQLite, both with and without indexes. |
+| **Query planner** | Finds sargable predicates (`=`, `<`, `>=`, `BETWEEN`, constants on either side) and merges bounds on the same column into one range. It ranks unique equality above equality above range above a full scan. For each join it picks **index nested-loop** (equality on an indexed column), **hash join** (equality, no index) or **nested-loop** (anything else). `EXPLAIN` shows the chosen plan. |
+| **Executor** | Volcano/iterator model with SeqScan, IndexScan, three join operators, Filter, HashAggregate, Project, Sort and Limit. Rows stream through generators. |
+| **Testing** | 72 tests, including **differential testing against SQLite**: 1,700 random queries (500 of them joins), with random writes in between, must give the same answers as SQLite, both with and without indexes. |
 
 ## Quick start
 
 ```bash
-git clone <your-repo-url> picodb && cd picodb
+git clone https://github.com/afreen-devx/picodb && cd picodb
 python -m picodb demo.db          # interactive shell (Python 3.10+)
 python -m picodb demo.db < examples/demo.sql
 python -m pytest                  # run the test suite
@@ -62,7 +62,7 @@ flowchart TD
     A[SQL text] --> B[Lexer<br/><code>lexer.py</code>]
     B --> C[Recursive-descent parser<br/><code>parser.py</code> → AST]
     C --> D[Planner<br/><code>planner.py</code>]
-    D -->|access path choice| E[Operator tree<br/>Scan → Filter → Aggregate → Project → Sort → Limit]
+    D -->|access path + join strategy| E[Operator tree<br/>Scan → Join → Filter → Aggregate → Project → Sort → Limit]
     E --> F[Expression evaluator<br/><code>expr.py</code> 3-valued logic]
     E --> G[B+tree<br/><code>btree.py</code>]
     H[Catalog<br/><code>catalog.py</code>] --> G
@@ -79,7 +79,7 @@ flowchart TD
 | `catalog.py` | ~115 | Table and index metadata, stored in its own B+tree |
 | `lexer.py`, `parser.py`, `sqlast.py` | ~680 | SQL to AST, with precise error positions |
 | `expr.py` | ~300 | Evaluation, NULL semantics, total ordering, aggregates |
-| `planner.py` | ~340 | Access-path selection and Volcano-style operators |
+| `planner.py` | ~520 | Name resolution, access-path and join-strategy selection, Volcano-style operators |
 | `database.py` | ~365 | Statement dispatch, DML/DDL, constraints, transactions |
 | `cli.py` | ~140 | Interactive shell |
 
@@ -102,6 +102,27 @@ sequenceDiagram
 
 If the process dies **before** the commit point, the WAL fails validation and the old state remains. If it dies **after**, the next open replays the WAL. Either way the file ends up at a transaction boundary. `tests/test_recovery.py` checks both cases by injecting crashes at each stage.
 
+### How joins work
+
+Joins form a left-deep tree: `FROM a JOIN b ON … JOIN c ON …` becomes `Join(Join(Scan a, b), c)`. For each joined table, the planner looks in the `ON` clause for an equality between a column of the new table and an expression that uses only tables already joined:
+
+```
+picodb> EXPLAIN SELECT c.name, SUM(o.amount) FROM orders o
+   ...>   JOIN customers c ON c.id = o.customer_id GROUP BY c.name;
+| Project (c.name, SUM(o.amount))                                                           |
+|   -> HashAggregate BY (c.name) [SUM(o.amount)]                                            |
+|     -> IndexNestedLoopJoin customers AS c USING __pk_customers_id ON c.id = o.customer_id |
+|       -> SeqScan orders AS o                                                              |
+```
+
+| Strategy | Chosen when | Cost |
+|---|---|---|
+| IndexNestedLoopJoin | equality on an **indexed** column of the new table | one B+tree probe per outer row |
+| HashJoin | equality, but no index | one scan to build a hash table, then O(1) probes |
+| NestedLoopJoin | any other condition (`<`, `OR`, …) or `CROSS JOIN` | outer × inner (inner side materialized once) |
+
+Each strategy only produces *candidate* rows. A shared base class rechecks the full `ON` condition and adds NULL padding for unmatched `LEFT JOIN` rows, so all three strategies follow the same rules. Column names are resolved before execution. An unqualified name that exists in two tables is rejected as ambiguous, and an `ON` clause cannot refer to a table that is joined later.
+
 ### How indexes stay consistent with table scans
 
 Every index key is `(sort_key(value), rowid)`. The same `sort_key` total ordering (NULL < numbers < text, as in SQLite) is used for `=`, `<`, `ORDER BY`, `GROUP BY` and index layout. Because of this, an index range scan returns exactly the rows that the equivalent comparison would accept. The planner also reapplies the full `WHERE` clause on top of every index scan, so the index only has to return a superset of the matching rows. That keeps the planner simple and makes it hard to break. The differential tests check this on every run.
@@ -122,14 +143,18 @@ Every index key is `(sort_key(value), rowid)`. The same `sort_key` total orderin
 
 | Operation | Time | Throughput |
 |---|---:|---:|
-| Insert 20,000 rows (1 transaction) | 3.91 s | 5,121 rows/s |
-| CREATE INDEX on 20,000 rows | 2.24 s | |
-| Point lookup via PRIMARY KEY index | 0.07 ms | 14,662 queries/s |
-| Point lookup, no index (full scan) | 21.97 ms | 45.5 queries/s |
-| Same lookup after CREATE INDEX | 0.06 ms | **354x faster** |
-| Range scan via index (~4% of rows) | 3.05 ms | |
-| GROUP BY + ORDER BY over all rows | 29.47 ms | |
-| 100 autocommit inserts (fsync each) | 0.45 ms | 2,232 commits/s |
+| Insert 20,000 rows (1 transaction) | 3.93 s | 5,090 rows/s |
+| CREATE INDEX on 20,000 rows | 2.19 s | |
+| Point lookup via PRIMARY KEY index | 0.07 ms | 13,464 queries/s |
+| Point lookup, no index (full scan) | 43.18 ms | 23.2 queries/s |
+| Same lookup after CREATE INDEX | 0.07 ms | **640x faster** |
+| Range scan via index (~4% of rows) | 3.99 ms | |
+| GROUP BY + ORDER BY over all rows | 43.12 ms | |
+| Join 20,000 × 20,000 rows (IndexNestedLoopJoin) | 243.65 ms | 82,084 rows/s |
+| Join 20,000 × 20,000 rows, no index (HashJoin) | 179.94 ms | 111,145 rows/s |
+| 100 autocommit inserts (fsync each) | 0.46 ms | 2,189 commits/s |
+
+When the whole outer table is joined, a hash join beats an index nested-loop join: building one hash table is cheaper than 20,000 separate B+tree probes. Index nested-loop wins when the outer side is small, for example after a selective `WHERE`. A cost-based planner would choose using row counts (see the roadmap).
 
 These numbers show the main point of the project: an index turns an O(n) scan into an O(log n) lookup, and batching writes in one transaction avoids an fsync per statement. Absolute numbers depend on the Python interpreter and the disk. The engine is pure Python and makes no attempt to compete with C databases.
 
@@ -139,8 +164,8 @@ These numbers show the main point of the project: an index turns an O(n) scan in
 |---|---|
 | `test_storage.py` | Codec round-trips. **Model-based B+tree tests**: 6,000 random inserts, updates and deletes across 5 seeds, checked against a Python `dict` and then re-checked after reopening the file. |
 | `test_recovery.py` | Crash after WAL commit is replayed. A torn WAL is discarded. A crash during DDL keeps the old schema. A garbage WAL is ignored. Data persists across reopen. |
-| `test_sql.py` | Parser errors with positions, NULL logic, operators, aggregates, GROUP BY/HAVING, constraints, types, parameters (including an injection attempt), transactions, statement atomicity, planner choices. |
-| `test_differential.py` | **1,200 random queries checked against SQLite**, with and without indexes, with random `UPDATE`/`DELETE` between them. The test also confirms that more than 150 of the queries actually used an index. |
+| `test_sql.py` | Parser errors with positions, NULL logic, operators, aggregates, GROUP BY/HAVING, constraints, types, parameters (including an injection attempt), transactions, statement atomicity, planner choices, joins (inner, left, anti-join, self, three-way, `t.*`, ambiguity errors, strategy selection). |
+| `test_differential.py` | **1,700 random queries checked against SQLite**: 1,200 single-table queries with random `UPDATE`/`DELETE` between them, and 500 random `INNER`/`LEFT` joins (including NULL keys and non-equi conditions), each run with and without indexes. The tests also confirm that every join strategy and index path was actually exercised. |
 
 CI runs the suite on Python 3.10–3.13 (`.github/workflows/ci.yml`).
 
@@ -148,7 +173,9 @@ CI runs the suite on Python 3.10–3.13 (`.github/workflows/ci.yml`).
 
 These are known gaps, each a natural next step:
 
-- [ ] `JOIN`s (nested-loop first, then index nested-loop and hash join)
+- [x] `JOIN`s: index nested-loop, hash join and nested-loop, with `INNER`/`LEFT`/`CROSS`
+- [ ] Push `WHERE` predicates below joins, and reorder joins
+- [ ] Subqueries (`IN (SELECT …)`, `EXISTS`)
 - [ ] Free-page list, so pages from `DROP` and deletes are reused, plus `VACUUM`
 - [ ] Node merging and rebalancing on delete
 - [ ] Cost-based planning using table statistics (row counts, histograms)
