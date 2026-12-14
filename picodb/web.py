@@ -149,6 +149,7 @@ PAGE = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PicoDB Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cg transform='translate(0 6)' stroke='%230E1014' stroke-width='1.2' stroke-linejoin='round'%3E%3Cpath d='M32.0 1.5 L42.8 7.8 L32.0 14.0 L21.2 7.8ZM21.2 7.8 L32.0 14.0 L21.2 20.2 L10.3 14.0ZM42.8 7.8 L53.7 14.0 L42.8 20.2 L32.0 14.0Z' fill='%235A6476'/%3E%3Cpath d='M32.0 14.0 L42.8 20.2 L32.0 26.5 L21.2 20.2Z' fill='%23F5B942'/%3E%3Cpath d='M10.3 26.5 L21.2 32.8 L21.2 45.2 L10.3 39.0ZM10.3 14.0 L21.2 20.2 L21.2 32.8 L10.3 26.5ZM21.2 32.8 L32.0 39.0 L32.0 51.5 L21.2 45.2Z' fill='%232F3542'/%3E%3Cpath d='M21.2 20.2 L32.0 26.5 L32.0 39.0 L21.2 32.8Z' fill='%23C98F1E'/%3E%3Cpath d='M53.7 26.5 L42.8 32.8 L42.8 45.2 L53.7 39.0ZM53.7 14.0 L42.8 20.2 L42.8 32.8 L53.7 26.5ZM42.8 32.8 L32.0 39.0 L32.0 51.5 L42.8 45.2Z' fill='%23434B5B'/%3E%3Cpath d='M42.8 20.2 L32.0 26.5 L32.0 39.0 L42.8 32.8Z' fill='%23E0A532'/%3E%3C/g%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #0f1115; --panel: #171a21; --panel2: #1d212a; --line: #2a2f3a;
@@ -161,7 +162,7 @@ PAGE = r"""<!DOCTYPE html>
          font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
   header { display: flex; align-items: center; gap: 12px; padding: 12px 20px;
            border-bottom: 1px solid var(--line); background: var(--panel); }
-  .logo { font-weight: 700; font-size: 17px; letter-spacing: .2px; }
+  .logo { font-weight: 700; font-size: 17px; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; }
   .logo span { color: var(--accent); }
   .file { color: var(--muted); font-family: var(--mono); font-size: 12px;
           padding: 3px 8px; border: 1px solid var(--line); border-radius: 6px; }
@@ -220,7 +221,7 @@ PAGE = r"""<!DOCTYPE html>
 </head>
 <body>
 <header>
-  <div class="logo">Pico<span>DB</span> Studio</div>
+  <div class="logo"><svg width="26" height="26" viewBox="0 0 64 64" aria-hidden="true"><g transform="translate(0 6)" stroke="#0E1014" stroke-width="1.2" stroke-linejoin="round"><path d="M32.0 1.5 L42.8 7.8 L32.0 14.0 L21.2 7.8ZM21.2 7.8 L32.0 14.0 L21.2 20.2 L10.3 14.0ZM42.8 7.8 L53.7 14.0 L42.8 20.2 L32.0 14.0Z" fill="#5A6476"/><path d="M32.0 14.0 L42.8 20.2 L32.0 26.5 L21.2 20.2Z" fill="#F5B942"/><path d="M10.3 26.5 L21.2 32.8 L21.2 45.2 L10.3 39.0ZM10.3 14.0 L21.2 20.2 L21.2 32.8 L10.3 26.5ZM21.2 32.8 L32.0 39.0 L32.0 51.5 L21.2 45.2Z" fill="#2F3542"/><path d="M21.2 20.2 L32.0 26.5 L32.0 39.0 L21.2 32.8Z" fill="#C98F1E"/><path d="M53.7 26.5 L42.8 32.8 L42.8 45.2 L53.7 39.0ZM53.7 14.0 L42.8 20.2 L42.8 32.8 L53.7 26.5ZM42.8 32.8 L32.0 39.0 L32.0 51.5 L42.8 45.2Z" fill="#434B5B"/><path d="M42.8 20.2 L32.0 26.5 L32.0 39.0 L42.8 32.8Z" fill="#E0A532"/></g></svg><div>Pico<span>DB</span> Studio</div></div>
   <div class="file">{{DB}}</div>
   <div class="spacer"></div>
   <button id="sample">Load sample data</button>
