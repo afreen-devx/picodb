@@ -1,19 +1,30 @@
-# PicoDB
+<p align="center">
+  <img src="assets/banner.svg" alt="PicoDB: a relational database engine built from the bytes up, in pure Python" width="100%">
+</p>
 
-**A relational database engine built from scratch in pure Python, with no dependencies.** It has its own on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser, and a query planner that picks indexes and join strategies, plus an interactive shell.
+<p align="center">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
+  <img alt="89 tests passing" src="https://img.shields.io/badge/tests-89%20passing-57D19A?style=flat-square">
+  <img alt="Checked against SQLite" src="https://img.shields.io/badge/differential%20tests-2%2C500%20queries%20vs%20SQLite-6CC6FF?style=flat-square">
+  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-F5B942?style=flat-square">
+  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-A9B0C2?style=flat-square">
+</p>
 
-```
-picodb> CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT UNIQUE, age INTEGER);
-picodb> CREATE INDEX idx_age ON users (age);
-picodb> EXPLAIN SELECT name FROM users WHERE age BETWEEN 30 AND 50 AND name LIKE 'a%';
-+-----------------------------------------------------------------------+
-| plan                                                                  |
-+-----------------------------------------------------------------------+
-| Project (name)                                                        |
-|   -> Filter (age BETWEEN 30 AND 50 AND name LIKE 'a%')                |
-|     -> IndexScan users USING idx_age (age >= 30 AND age <= 50)        |
-+-----------------------------------------------------------------------+
-```
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#how-the-planner-chooses-a-join-cost-model">Cost-based planner</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#testing-strategy">Testing</a>
+</p>
+
+---
+
+**PicoDB is a relational database engine built from scratch in pure Python, with no dependencies.** It has its own on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser, and a query planner that picks indexes and join strategies, plus an interactive shell and a browser UI.
+
+<p align="center">
+  <img src="assets/plan.svg" alt="A PicoDB query plan, from SeqScan through an index join up to Sort" width="88%">
+</p>
 
 I built PicoDB to understand what happens under `db.execute(...)`. It has no SQLite underneath and uses no ORM or third-party packages. It goes all the way down to bytes in 4 KiB pages and `fsync`.
 
@@ -61,19 +72,9 @@ Shell meta-commands: `.tables`, `.schema [table]`, `.stats [table]` (B+tree heig
 
 ## Architecture
 
-```mermaid
-flowchart TD
-    A[SQL text] --> B[Lexer<br/><code>lexer.py</code>]
-    B --> C[Recursive-descent parser<br/><code>parser.py</code> → AST]
-    C --> D[Planner<br/><code>planner.py</code>]
-    D -->|access path + join strategy| E[Operator tree<br/>Scan → Join → Filter → Aggregate → Project → Sort → Limit]
-    E --> F[Expression evaluator<br/><code>expr.py</code> 3-valued logic]
-    E --> G[B+tree<br/><code>btree.py</code>]
-    H[Catalog<br/><code>catalog.py</code>] --> G
-    G --> I[Pager + page cache<br/><code>pager.py</code>]
-    I --> J[(db file)]
-    I --> K[(db-wal)]
-```
+<p align="center">
+  <img src="assets/architecture.svg" alt="Architecture: lexer, parser, subqueries, planner, executor, B+tree, pager and WAL" width="88%">
+</p>
 
 | Module | Lines | Responsibility |
 |---|---:|---|
@@ -142,6 +143,10 @@ hash cost  = inner rows × 1.46  +  outer rows × 3.5
 - **Inner rows** come from row counts that the catalog keeps up to date on every `INSERT` and `DELETE`.
 - **Heights** come from walking each B+tree's leftmost path, a few page reads.
 
+<p align="center">
+  <img src="assets/crossover.svg" alt="Index join is faster below about 5,000 outer rows, hash join above" width="88%">
+</p>
+
 The constants (microseconds per step) were fitted from `bench/join_crossover.py`, which forces each strategy and times it. On 20,000 users the planner picks the faster strategy at every size measured:
 
 | Orders joined | Index join | Hash join | Faster | Planner picks |
@@ -189,6 +194,10 @@ Every index key is `(sort_key(value), rowid)`. The same `sort_key` total orderin
 - **Decoded-node cache keyed by page identity.** Parsed nodes are cached as long as the underlying page bytes object has not changed, and the cache is cleared on rollback. Reads avoid repeated decoding without any risk of stale data.
 
 ## Benchmarks
+
+<p align="center">
+  <img src="assets/lookup.svg" alt="Point lookup: 36.86 ms without an index, 0.09 ms with one, 415 times faster" width="88%">
+</p>
 
 `python bench/benchmark.py` on a cloud VM with Python 3.13 and 20,000 rows:
 
