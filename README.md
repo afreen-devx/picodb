@@ -5,7 +5,11 @@
 **PicoDB is a relational database engine built from scratch in pure Python, with no dependencies.** It has its own on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser, and a query planner that picks indexes and join strategies, plus an interactive shell and a browser UI.
 
 <p align="center">
-  <img src="assets/plan.svg" alt="A PicoDB query plan, from SeqScan through an index join up to Sort" width="88%">
+  <img src="assets/demo.svg" alt="An animated PicoDB shell session: a join query, a rejected duplicate email, and a delete undone by ROLLBACK" width="100%">
+</p>
+
+<p align="center">
+  <img src="assets/stats.svg" alt="415 times faster lookups with an index, 2,500 random queries checked against SQLite, 89 tests, 0 dependencies" width="100%">
 </p>
 
 I built PicoDB to understand what happens under `db.execute(...)`. It has no SQLite underneath and uses no ORM or third-party packages. It goes all the way down to bytes in 4 KiB pages and `fsync`.
@@ -13,6 +17,13 @@ I built PicoDB to understand what happens under `db.execute(...)`. It has no SQL
 ---
 
 ## Highlights
+
+<p align="center">
+  <img src="assets/features.svg" alt="Features: B+tree storage, crash-safe WAL, cost-based planner, joins and subqueries, transactions, tested against SQLite" width="100%">
+</p>
+
+<details>
+<summary><b>Full feature list</b></summary>
 
 | Area | What it does |
 |---|---|
@@ -24,6 +35,8 @@ I built PicoDB to understand what happens under `db.execute(...)`. It has no SQL
 | **Query planner** | Finds sargable predicates (`=`, `<`, `>=`, `BETWEEN`, constants on either side) and merges bounds on the same column into one range. It ranks unique equality above equality above range above a full scan. For each join it picks **index nested-loop**, **hash join** or **nested-loop**, using a **cost model** fitted from measurements: table sizes, B+tree heights and row estimates decide between an index and a hash table. `EXPLAIN` shows the chosen plan and the costs it compared. |
 | **Executor** | Volcano/iterator model with SeqScan, IndexScan, three join operators, Filter, HashAggregate, Project, Sort and Limit. Rows stream through generators. |
 | **Testing** | 89 tests, including **differential testing against SQLite**: 2,500 random queries (500 joins and 800 subqueries), with random writes in between, must give the same answers as SQLite, both with and without indexes. |
+
+</details>
 
 ## Quick start
 
@@ -94,15 +107,9 @@ If the process dies **before** the commit point, the WAL fails validation and th
 
 Joins form a left-deep tree: `FROM a JOIN b ON … JOIN c ON …` becomes `Join(Join(Scan a, b), c)`. For each joined table, the planner looks in the `ON` clause for an equality between a column of the new table and an expression that uses only tables already joined:
 
-```
-picodb> EXPLAIN SELECT c.name, SUM(o.amount) FROM orders o
-   ...>   JOIN customers c ON c.id = o.customer_id GROUP BY c.name;
-Project (c.name, SUM(o.amount))
-  -> HashAggregate BY (c.name) [SUM(o.amount)]
-    -> IndexNestedLoopJoin customers AS c USING __pk_customers_id ON c.id = o.customer_id
-       [est. 8 outer rows: index cost 24 beats hash 34]
-      -> SeqScan orders AS o
-```
+<p align="center">
+  <img src="assets/plan.svg" alt="A PicoDB query plan, from SeqScan through an index join up to Sort" width="88%">
+</p>
 
 | Strategy | Chosen when | Cost |
 |---|---|---|
