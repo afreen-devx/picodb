@@ -1,24 +1,6 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="PicoDB: a relational database engine built from the bytes up, in pure Python" width="100%">
+  <img src="assets/logo.svg" alt="PicoDB logo" width="150">
 </p>
-
-<p align="center">
-  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white">
-  <img alt="89 tests passing" src="https://img.shields.io/badge/tests-89%20passing-57D19A?style=flat-square">
-  <img alt="Checked against SQLite" src="https://img.shields.io/badge/differential%20tests-2%2C500%20queries%20vs%20SQLite-6CC6FF?style=flat-square">
-  <img alt="Zero dependencies" src="https://img.shields.io/badge/dependencies-0-F5B942?style=flat-square">
-  <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-A9B0C2?style=flat-square">
-</p>
-
-<p align="center">
-  <a href="#quick-start">Quick start</a> ·
-  <a href="#architecture">Architecture</a> ·
-  <a href="#how-the-planner-chooses-a-join-cost-model">Cost-based planner</a> ·
-  <a href="#benchmarks">Benchmarks</a> ·
-  <a href="#testing-strategy">Testing</a>
-</p>
-
----
 
 **PicoDB is a relational database engine built from scratch in pure Python, with no dependencies.** It has its own on-disk B+tree storage, a crash-safe write-ahead log, a SQL parser, and a query planner that picks indexes and join strategies, plus an interactive shell and a browser UI.
 
